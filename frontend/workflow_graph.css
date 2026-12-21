@@ -771,3 +771,323 @@ div[data-breakdown-card="true"],
 .av-syntax-builtin {
   color: #c084fc;
 }
+
+/* ==========================================================================
+   Completed Execution Trace — Parallel Topology, Timeline & Outcome Styles
+   ========================================================================== */
+
+.av-hud-dot-static {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+.av-hud-dot-static.ok { background: #34d399; }
+.av-hud-dot-static.err { background: #f87171; }
+.av-hud-dot-static.timeout { background: #fbbf24; }
+.av-hud-dot-static.partial { background: #fbbf24; }
+
+.av-hud-badge.ok { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.35); color: #34d399; }
+.av-hud-badge.err { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.35); color: #fca5a5; }
+.av-hud-badge.timeout,
+.av-hud-badge.partial { background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.35); color: #fcd34d; }
+.av-hud-badge.neutral { background: rgba(148, 163, 184, 0.14); border-color: rgba(148, 163, 184, 0.35); color: #cbd5e1; }
+
+.av-hud-note,
+.av-trace-note {
+  font-size: 0.66rem;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.av-trace-empty {
+  padding: 0.85rem 1rem;
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+
+.av-section-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+  margin-bottom: 0.85rem;
+}
+
+.av-topology-grid {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  overflow-x: auto;
+  padding: 0.25rem 0;
+}
+
+.av-topology-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  flex-shrink: 0;
+}
+
+.av-worker-branch {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.av-link-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: stretch;
+  min-width: 170px;
+}
+
+.av-step-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.3rem;
+  background: rgba(148, 163, 184, 0.15);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  width: fit-content;
+}
+
+.av-rest-pill.resp-ok { background: rgba(16, 185, 129, 0.16); border-color: rgba(52, 211, 153, 0.45); color: #6ee7b7; }
+.av-rest-pill.resp-err { background: rgba(248, 113, 113, 0.16); border-color: rgba(248, 113, 113, 0.45); color: #fca5a5; }
+.av-rest-pill.resp-timeout { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.45); color: #fcd34d; }
+.av-rest-pill.resp-neutral { background: rgba(148, 163, 184, 0.16); border-color: rgba(148, 163, 184, 0.35); color: #cbd5e1; }
+
+.av-query-target.err { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.35); color: #fca5a5; }
+.av-query-target.partial,
+.av-query-target.timeout { background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.35); color: #fcd34d; }
+
+.av-timeline-list {
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.av-timeline-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.av-timeline-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.72rem;
+}
+
+.av-timeline-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #f1f5f9;
+  font-weight: 600;
+  flex-wrap: wrap;
+}
+
+.av-timeline-path {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.65rem;
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.av-timeline-status {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.66rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.av-timeline-status.ok { color: #34d399; }
+.av-timeline-status.err { color: #fca5a5; }
+.av-timeline-status.timeout { color: #fcd34d; }
+.av-timeline-status.neutral { color: #cbd5e1; }
+
+.av-timeline-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.av-timeline-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  min-width: 6px;
+}
+.av-timeline-bar.ok { background: #10b981; }
+.av-timeline-bar.err { background: #ef4444; }
+.av-timeline-bar.timeout { background: #f59e0b; }
+.av-timeline-bar.neutral { background: #6366f1; }
+
+.av-timeline-error {
+  font-size: 0.66rem;
+  color: #fca5a5;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.av-method-tag.resp {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.av-outcome-pill {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 0.12rem 0.4rem;
+  border-radius: 0.3rem;
+  text-transform: uppercase;
+}
+.av-outcome-pill.ok { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+.av-outcome-pill.err { background: rgba(248, 113, 113, 0.16); color: #fca5a5; }
+.av-outcome-pill.timeout { background: rgba(251, 191, 36, 0.16); color: #fcd34d; }
+.av-outcome-pill.neutral { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+
+.av-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+}
+
+.av-cell-title {
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.av-cell-sub {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.62rem;
+  color: #64748b;
+}
+
+.av-cell-err {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.6rem;
+  color: #fca5a5;
+  margin-top: 0.15rem;
+}
+
+/* ==========================================================================
+   Copyable User Questions & Selectable Chat Text
+   ========================================================================== */
+
+.av-selectable-text,
+.av-formatted-content,
+.av-formatted-content * {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.av-user-copy-btn {
+  position: absolute;
+  top: 0.875rem;
+  right: 0.875rem;
+  padding: 0.375rem;
+  border-radius: 0.5rem;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.av-user-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+.av-user-copy-btn.copied {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+/* ==========================================================================
+   DDGS Web Search Evidence Citations
+   ========================================================================== */
+
+.av-web-grounding-box {
+  width: 100%;
+  background: rgba(14, 20, 34, 0.85);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  border-radius: 0.875rem;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.av-web-cits {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.av-web-cit-link {
+  font-size: 0.74rem;
+  color: #7dd3fc;
+  text-decoration: none;
+  word-break: break-word;
+}
+
+.av-web-cit-link:hover {
+  text-decoration: underline;
+  color: #bae6fd;
+}
+
+/* ==========================================================================
+   Research Report Search Evaluator Card (separate from report citations)
+   ========================================================================== */
+
+.av-eval-box {
+  width: 100%;
+  background: rgba(14, 20, 34, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 0.875rem;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.av-eval-box.ok { border-color: rgba(52, 211, 153, 0.35); }
+.av-eval-box.err { border-color: rgba(248, 113, 113, 0.38); }
+.av-eval-box.partial,
+.av-eval-box.timeout { border-color: rgba(251, 191, 36, 0.35); }
+
+.av-eval-claims {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.av-eval-claim {
+  font-size: 0.74rem;
+  color: #e2e8f0;
+  line-height: 1.45;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.av-eval-note {
+  font-size: 0.72rem;
+  color: #fcd34d;
+  line-height: 1.4;
+}

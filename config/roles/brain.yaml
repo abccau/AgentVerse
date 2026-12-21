@@ -4,9 +4,13 @@ bind_host: "0.0.0.0"
 agents:
   - name: orchestrator
     expose: true
+    selectable: false
     handler: "nodes.orchestrator.orchestrator:handle"
-    model: "qwen3:8b"
+    model: "qwen3:1.7b"
+    description: "Control-plane executor that dispatches steps from a structured plan to registered worker services."
   - name: planner
     expose: true
+    selectable: false
     handler: "nodes.orchestrator.planner:handle"
-    model: "qwen3:8b"
+    model: "qwen3:1.7b"
+    description: "Control-plane planner that analyzes user requests and produces a structured execution plan using the service catalog."

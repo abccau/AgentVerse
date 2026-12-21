@@ -4,5 +4,19 @@ bind_host: "0.0.0.0"
 agents:
   - name: research
     expose: true
+    selectable: true
     handler: "nodes.research.research_agent:handle"
-    model: "qwen3:8b"
+    model: "qwen2.5:1.5b"
+    description: "General natural-language assistant for non-coding conversation, greetings, identity questions, conceptual explanations, current-event answers, and formal reports. Defaults to concise conversation mode (input.response_mode='conversation'); use 'report' only when the user explicitly requests a formal report, case study, executive summary, or document (optional input.export_docx=true only for explicit Word report export). Uses a local LLM and any upstream web evidence passed by the orchestrator; does not search the web directly."
+  - name: web_search
+    expose: true
+    selectable: true
+    handler: "nodes.web_search.agent:handle"
+    provider: "ddgs"
+    description: "Retrieves public web evidence (titles, URLs, snippets, retrieval timestamp) using DDGS metasearch. Evidence only — does not author prose answers, reports, or DOCX files. Sends only the minimal public search query externally; never sends private Knowledge Base documents."
+  - name: rag
+    expose: true
+    selectable: true
+    handler: "rag_agent.agent:handle"
+    model: "qwen2.5:1.5b"
+    description: "Retrieves grounded context and citations from documents indexed in the local/LAN Qdrant knowledge base. Exposed at /rag/process for explicit orchestration; disabled from automatic general-chat planner selection unless intentionally enabled."

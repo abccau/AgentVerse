@@ -1,0 +1,32 @@
+# Model knowledge-cutoff metadata for AgentVerse.
+# IMPORTANT:
+# Only record a `knowledge_as_of` date when verified from an official model card
+# or authoritative deployment metadata for that EXACT model tag/version.
+# Never invent or estimate cutoffs from model family, release date, or size.
+
+models:
+  "qwen3:1.7b":
+    knowledge_as_of: "unknown"
+    cutoff_known: false
+    metadata_source: "Not yet verified against official model card for exact Ollama tag"
+    date_checked: "2026-12-20"
+  "qwen3:8b":
+    knowledge_as_of: "unknown"
+    cutoff_known: false
+    metadata_source: "Not yet verified against official model card for exact Ollama tag"
+    date_checked: "2026-12-20"
+  "qwen2.5:1.5b":
+    knowledge_as_of: "unknown"
+    cutoff_known: false
+    metadata_source: "Not yet verified against official model card for exact Ollama tag"
+    date_checked: "2026-12-20"
+  "qwen2.5-coder:1.5b":
+    knowledge_as_of: "unknown"
+    cutoff_known: false
+    metadata_source: "Not yet verified against official model card for exact Ollama tag"
+    date_checked: "2026-12-20"
+  "nomic-embed-text:latest":
+    knowledge_as_of: "unknown"
+    cutoff_known: false
+    metadata_source: "Embedding model; not used for factual answer generation"
+    date_checked: "2026-12-20"

@@ -4,5 +4,7 @@ bind_host: "0.0.0.0"
 agents:
   - name: coding
     expose: true
+    selectable: true
     handler: "nodes.coding.coding_agent:handle"
-    model: "qwen2.5:1.5b" 
+    model: "qwen2.5-coder:1.5b"
+    description: "Specialized programming worker: writes, modifies, implements, and debugs source code, algorithms, scripts, and tracebacks using a local LLM. Do NOT select for greetings, identity questions ('what is your name?'), general facts, or conceptual 'what is ...' questions — only for actual coding tasks. Does not execute code in a sandbox."

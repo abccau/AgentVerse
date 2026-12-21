@@ -1,0 +1,31 @@
+# Persistent Qdrant vector database for AgentVerse Knowledge Base (RAG)
+# Start:  docker compose -f docker-compose.rag.yml up -d
+# Stop:   docker compose -f docker-compose.rag.yml stop
+# WARNING: Do NOT run `docker compose -f docker-compose.rag.yml down -v` —
+#          the `-v` flag permanently deletes the named Qdrant data volume!
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    container_name: agentverse-qdrant
+    restart: unless-stopped
+    ports:
+      # Loopback-only by default for single-laptop security.
+      # For trusted private LAN access across multiple laptops, override
+      # QDRANT_BIND_ADDR in your shell/.env to that host's private LAN IP
+      # (avoid 0.0.0.0 unless network/firewall access is explicitly restricted).
+      - "${QDRANT_BIND_ADDR:-127.0.0.1}:6333:6333"
+      - "${QDRANT_BIND_ADDR:-127.0.0.1}:6334:6334"
+    volumes:
+      - agentverse_qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  agentverse_qdrant_data:
+    name: agentverse_qdrant_data
+

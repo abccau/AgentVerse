@@ -1,0 +1,15 @@
+# Default configuration for AgentVerse Conversational Memory (PRD §11)
+memory:
+  enabled: true
+  database_path: "conversation_memory/data/conversations.db"
+  max_recent_messages: 10
+  max_context_tokens: 4096
+  summary_enabled: true
+  summary_trigger_messages: 20
+  summary_max_tokens: 800
+  history_page_size: 50
+  default_list_limit: 20
+  auto_title_max_chars: 60
+  ollama_url: "http://localhost:11434"
+  summary_model: "qwen3:8b"
+  summary_timeout_s: 60.0

@@ -1,5 +1,7 @@
 from common.schemas import QueryRequest, QueryResponse
 from common.llm import generate
+from common.registry import get_agent_config
+from conversation_memory.integration import extract_memory_fields, format_coding_prompt_with_memory
 
 def get_coding_solution(query: str) -> str:
     q = query.lower()
@@ -104,13 +106,32 @@ def get_coding_solution(query: str) -> str:
         )
 
 async def handle(request: QueryRequest) -> QueryResponse:
-    prompt = (
-        f"You are the specialized Coding Agent on a distributed multi-agent system. "
-        f"Implement clean, well-documented, working code for:\n\n"
-        f"{request.query}\n\n"
-        f"Provide only the code with necessary comments and an explanation."
-    )
-    ans = await generate(prompt, model="qwen2.5:1.5b")
+    ctx = request.context or {}
+    previous_results = ctx.get("previous_results") or {}
+    history, summary, _ = extract_memory_fields(ctx)
+
+    if history or summary:
+        prompt = format_coding_prompt_with_memory(
+            request.query,
+            ctx,
+            previous_results=previous_results,
+        )
+    else:
+        context_block = ""
+        if previous_results:
+            parts = [f"--- Output from prerequisite step {k} ---\n{v}" for k, v in previous_results.items()]
+            context_block = "\n\nPrerequisite context:\n" + "\n\n".join(parts)
+
+        prompt = (
+            f"You are the specialized Coding Agent on a distributed multi-agent system. "
+            f"Implement clean, well-documented, working code for:\n\n"
+            f"{request.query}{context_block}\n\n"
+            f"Provide only the code with necessary comments and an explanation."
+        )
+    coding_cfg = get_agent_config("coding")
+    model = (coding_cfg or {}).get("agent", {}).get("model", "qwen3:8b")
+
+    ans = await generate(prompt, model=model)
     
     # If LLM connection on worker failed, provide clean verified coding fallback
     if not ans or "[MOCK LLM]" in ans or "Error:" in ans:
@@ -121,5 +142,5 @@ async def handle(request: QueryRequest) -> QueryResponse:
         node="coding",
         status="success",
         answer=ans,
-        metadata={"model": "qwen2.5:1.5b"}
+        metadata={"model": model}
     )

@@ -158,7 +158,11 @@ build/
 .swc/
 
 # Databases & Local Storage / Vector DBs
+data/
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 chroma_db/

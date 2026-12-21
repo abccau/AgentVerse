@@ -189,14 +189,14 @@
             <div class="av-feature-card">
               <div class="av-card-badge cyan-badge">ENGINEERING & SCRIPTS</div>
               <h3 class="av-feature-title">Coding Specialist</h3>
-              <p class="av-feature-desc">Generates high-performance algorithms, executes sandboxed Python scripts, and analyzes stack traces with automated self-correction.</p>
+              <p class="av-feature-desc">Generates source code, implements algorithms, debugs snippets, and explains programming solutions using a local LLM.</p>
             </div>
 
             <!-- Card 3 -->
             <div class="av-feature-card">
-              <div class="av-card-badge magenta-badge">DEEP ANALYSIS & SYNTHESIS</div>
+              <div class="av-card-badge magenta-badge">ANALYSIS & BRIEFINGS</div>
               <h3 class="av-feature-title">Research Specialist</h3>
-              <p class="av-feature-desc">Scours internal vector stores and live web sources, aggregates multi-perspective data, and synthesizes executive briefings.</p>
+              <p class="av-feature-desc">Produces structured research briefings, conceptual explanations, comparisons, and factual analysis using a local LLM.</p>
             </div>
           </div>
         </section>
@@ -222,7 +222,7 @@
               </div>
 
               <h3 class="av-portal-title">Interactive AI Workspace</h3>
-              <p class="av-portal-desc">Submit queries, orchestrate multi-agent workflows, access corporate RAG knowledge indices, and view step-by-step DAG execution plans.</p>
+              <p class="av-portal-desc">Submit queries through the Planner-to-Orchestrator pipeline and view structured execution plans and actual node trace hops.</p>
 
               <ul class="av-portal-checklist">
                 <li>
@@ -409,7 +409,7 @@
     if (bgVideo) {
       bgVideo.muted = true;
       const p = bgVideo.play();
-      if (p && p.catch) p.catch(() => {});
+      if (p && p.catch) p.catch(() => { });
     }
 
     triggerHeroEntrance();

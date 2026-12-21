@@ -1,0 +1,331 @@
+/* ==========================================================================
+   AgentVerse Persistent Chat Memory — Inline Sidebar & Chat Workspace Thread
+   ChatGPT-style single persistent sidebar list inside the existing <aside>.
+   No floating Recent Chats toggle, no duplicate drawer, no overlay window.
+   Supports dark and light themes with visible keyboard focus states.
+   ========================================================================== */
+
+:root {
+  --av-cm-text: #e4e4e7;
+  --av-cm-muted: #94a3b8;
+  --av-cm-subtle: #64748b;
+  --av-cm-hover: rgba(255, 255, 255, 0.06);
+  --av-cm-active-bg: rgba(99, 102, 241, 0.18);
+  --av-cm-active-border: rgba(129, 140, 248, 0.42);
+  --av-cm-badge-bg: rgba(255, 255, 255, 0.06);
+  --av-cm-user-bg: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  --av-cm-user-text: #ffffff;
+  --av-cm-asst-bg: rgba(15, 23, 42, 0.88);
+  --av-cm-asst-border: rgba(255, 255, 255, 0.09);
+  --av-cm-danger: #f87171;
+  --av-cm-danger-bg: rgba(239, 68, 68, 0.14);
+  --av-cm-warn-bg: rgba(245, 158, 11, 0.14);
+  --av-cm-warn-text: #fcd34d;
+  --av-cm-focus: #818cf8;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --av-cm-text: #0f172a;
+    --av-cm-muted: #475569;
+    --av-cm-subtle: #64748b;
+    --av-cm-hover: rgba(15, 23, 42, 0.06);
+    --av-cm-active-bg: rgba(79, 70, 229, 0.12);
+    --av-cm-active-border: rgba(79, 70, 229, 0.35);
+    --av-cm-badge-bg: rgba(15, 23, 42, 0.07);
+    --av-cm-user-bg: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+    --av-cm-user-text: #ffffff;
+    --av-cm-asst-bg: #ffffff;
+    --av-cm-asst-border: rgba(15, 23, 42, 0.12);
+    --av-cm-danger: #dc2626;
+    --av-cm-danger-bg: rgba(220, 38, 38, 0.1);
+    --av-cm-warn-bg: rgba(217, 119, 6, 0.1);
+    --av-cm-warn-text: #92400e;
+    --av-cm-focus: #4f46e5;
+  }
+}
+
+/* Inline sidebar Chats section inside React's permanent <aside> */
+.av-sidebar-chats {
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 0.75rem 0.75rem;
+  min-height: 0;
+}
+
+.av-sidebar-chats-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.25rem 0.4rem;
+}
+
+.av-sidebar-chats-heading {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--av-cm-subtle);
+  margin: 0;
+}
+
+.av-sidebar-chats-count {
+  font-size: 0.625rem;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  background: var(--av-cm-badge-bg);
+  color: var(--av-cm-muted);
+}
+
+.av-sidebar-chats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.av-sidebar-chat-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.75rem;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.av-sidebar-chat-row:hover {
+  background: var(--av-cm-hover);
+}
+
+.av-sidebar-chat-row.active {
+  background: var(--av-cm-active-bg);
+  border-color: var(--av-cm-active-border);
+}
+
+.av-sidebar-chat-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.45rem 0.625rem;
+  border: none;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--av-cm-muted);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.av-sidebar-chat-row:hover .av-sidebar-chat-btn,
+.av-sidebar-chat-row.active .av-sidebar-chat-btn {
+  color: var(--av-cm-text);
+}
+
+.av-sidebar-chat-btn:focus-visible,
+.av-sidebar-chat-action:focus-visible,
+.av-sidebar-retry-btn:focus-visible,
+.av-cm-banner-dismiss:focus-visible {
+  outline: 2px solid var(--av-cm-focus);
+  outline-offset: 1px;
+}
+
+.av-sidebar-chat-title {
+  width: 100%;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.av-sidebar-chat-row.active .av-sidebar-chat-title {
+  font-weight: 600;
+}
+
+.av-sidebar-chat-time {
+  font-size: 0.625rem;
+  color: var(--av-cm-subtle);
+}
+
+.av-sidebar-chat-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding-right: 0.3rem;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.av-sidebar-chat-row:hover .av-sidebar-chat-actions,
+.av-sidebar-chat-row:focus-within .av-sidebar-chat-actions,
+.av-sidebar-chat-row.active .av-sidebar-chat-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .av-sidebar-chat-actions {
+    opacity: 1;
+  }
+}
+
+.av-sidebar-chat-action {
+  width: 1.4rem;
+  height: 1.4rem;
+  border: none;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--av-cm-muted);
+  cursor: pointer;
+  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.av-sidebar-chat-action:hover {
+  background: var(--av-cm-hover);
+  color: var(--av-cm-text);
+}
+
+.av-sidebar-chat-action.danger:hover {
+  background: var(--av-cm-danger-bg);
+  color: var(--av-cm-danger);
+}
+
+.av-sidebar-state {
+  padding: 0.5rem 0.625rem;
+  font-size: 0.72rem;
+  color: var(--av-cm-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.av-sidebar-state.error {
+  color: var(--av-cm-danger);
+  background: var(--av-cm-danger-bg);
+  border-radius: 0.6rem;
+}
+
+.av-sidebar-retry-btn {
+  align-self: flex-start;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.4rem;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Inline thread rendered inside the normal Chat Workspace scroll container */
+.av-cm-workspace-thread {
+  max-width: 56rem;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding-bottom: 1rem;
+}
+
+.av-cm-msg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.av-cm-msg-group.user {
+  align-items: flex-end;
+}
+
+.av-cm-msg-group.assistant {
+  align-items: flex-start;
+}
+
+.av-cm-msg-hdr {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.72rem;
+  color: var(--av-cm-muted);
+  padding: 0 0.25rem;
+}
+
+.av-cm-msg-bubble {
+  max-width: 85%;
+  padding: 0.875rem 1.05rem;
+  border-radius: 1rem;
+  font-size: 0.875rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.av-cm-msg-group.user .av-cm-msg-bubble {
+  background: var(--av-cm-user-bg);
+  color: var(--av-cm-user-text);
+  border-top-right-radius: 0.3rem;
+}
+
+.av-cm-msg-group.assistant .av-cm-msg-bubble {
+  background: var(--av-cm-asst-bg);
+  border: 1px solid var(--av-cm-asst-border);
+  color: var(--av-cm-text);
+  border-top-left-radius: 0.3rem;
+}
+
+.av-cm-msg-group.pending .av-cm-msg-bubble {
+  color: var(--av-cm-muted);
+  font-style: italic;
+}
+
+/* Compact dismissible banner for API / save errors */
+.av-cm-banner {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9998;
+  display: none;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(640px, 92vw);
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  background: var(--av-cm-danger-bg);
+  color: var(--av-cm-danger);
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-size: 0.78rem;
+  backdrop-filter: blur(10px);
+}
+
+.av-cm-banner.warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: var(--av-cm-warn-bg);
+  color: var(--av-cm-warn-text);
+}
+
+.av-cm-banner.visible {
+  display: flex;
+}
+
+.av-cm-banner-dismiss {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 0.2rem;
+}

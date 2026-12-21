@@ -1,4 +1,4 @@
-﻿# AgentVerse — Distributed Multi-Agent AI Platform
+# AgentVerse — Distributed Multi-Agent AI Platform
 
 AgentVerse is an enterprise-grade distributed multi-agent intelligence platform designed to operate across multiple physical laptops/workstations over a Local Area Network (LAN), fully capable of running offline in air-gapped environments using local LLMs (via Ollama).
 
@@ -14,35 +14,124 @@ AgentVerse delegates complex queries across specialized physical machines rather
            v
 +--------------------------------------------------------+
 |  Laptop 1: Controller Gateway (Port 8000 / 8501)       |
-|  - React Mission Control Dashboard & REST API          |
-|  - Query Router & Evaluator / Final Synthesizer        |
+|  - Web Dashboard & REST API (/api/v1/query)            |
+|  - Forwards every query to Planner -> Orchestrator     |
 +--------------------------------------------------------+
-           | HTTP POST (/orchestrator/process)
+           | 1. HTTP POST (/planner/process)
            v
 +--------------------------------------------------------+
 |  Laptop 2: Brain Node (Port 8001)                      |
-|  - Orchestrator (Intent classification & delegation)   |
-|  - Planner (Multi-agent execution graph & DAG)         |
+|  - Planner: produces a structured Plan (DAG of steps)  |
+|    from the explicit service catalog                   |
+|  - Orchestrator: executes the Plan concurrently across |
+|    dependency-ready steps (no keyword reclassification)|
 +--------------------------------------------------------+
-           | HTTP POST (/research/process or /coding/process)
+           | 2. HTTP POST (/orchestrator/process with Plan)
+           | 3. Dispatches step requests concurrently:
            v
 +---------------------------------------+---------------------------------------+
 | Laptop 3: Worker 1 (Port 8003)        | Laptop 4: Worker 2 (Port 8003)        |
-| Coding Agent Node                     | Research Agent Node                   |
-| - Code Generation & Synthesis         | - Web Search & Extraction (DDG/BS4)   |
-| - Python Algorithm Solver             | - Document Analysis & Tool Router     |
+| coding (/coding/process)              | research (/research/process)          |
+| - Code generation & explanations      | - Structured research briefings &     |
+|   via local LLM (no sandbox)          |   analysis via local LLM (no web/RAG) |
 +---------------------------------------+---------------------------------------+
 ```
 
 ### Roles & Responsibilities
 
-| Machine | Role Name | Default Port | Primary Functions | Default Local Model |
-| :--- | :--- | :--- | :--- | :--- |
-| **Laptop 1** | `controller` | `8000` / `8501` | Gateway API (`/api/v1/query`), Router, Evaluator, Frontend Server | `qwen2.5:1.5b` |
-| **Laptop 2** | `brain` | `8001` | Intent classification, Planner, Task DAG creation | `qwen3:8b` |
-| **Laptop 3** | `worker_1` | `8003` | Code generation, algorithm implementation, code debugging | `qwen2.5-coder:7b` |
-| **Laptop 4** | `worker_2` | `8003` | Web search (DuckDuckGo), text extraction, research synthesis | `qwen3:8b` |
-| *Combined* | `workers` | `8003` | Single-machine worker running both Research + Coding + Tools | Multi-model |
+| Machine | Role Name | Default Port | Exposed Service(s) | Planner Selectable | Actual Capabilities | Default Local Model |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Laptop 1** | `controller` | `8000` / `8501` | Gateway API (`/api/v1/query`), Cluster Health (`/api/v1/cluster`), Static UI | No | Sends every query to Planner, hands structured `Plan` to Orchestrator, reports actual hops | None |
+| **Laptop 2** | `brain` | `8001` | `planner`, `orchestrator` | No (control plane) | `planner`: returns typed `Plan` DAG from registered service catalog; `orchestrator`: dispatches ready steps concurrently and enforces dependencies | `qwen3:8b` |
+| **Laptop 3** | `worker_1` | `8003` | `coding` | Yes | Generates source code, algorithms, debugging help, and explanations via local LLM (no code execution sandbox) | `qwen2.5:1.5b` |
+| **Laptop 4** | `worker_2` | `8003` | `research` | Yes | Produces research briefings, explanations, comparisons, and analysis via local LLM (no live web search, no RAG/vector store) | `qwen3:8b` |
+| *Optional* | `workers` | `8003` | `research`, `coding`, `tools` | `research`/`coding`: Yes; `tools`: No | `workers` is not registered in the default `config/network.yaml`; `tools` is an unimplemented mock stub and is excluded from planner selection | Multi-model |
+
+### Request Flow, Plan Contract & Canonical Modes
+
+Every user request follows:
+
+`User → Controller → Planner → Orchestrator → Selected Service Node(s) → Orchestrator → Controller → User`
+
+- **Active role files**:
+  - `brain` loads `config/roles/brain.yaml` (`planner`, `orchestrator`).
+  - `worker_1` loads `config/roles/worker_1.yaml` (`coding` — specialized implementation/debugging only).
+  - `worker_2` loads `config/roles/worker_2.yaml` (`research` — default conversational Q&A + explicit reports; `web_search` — DDGS evidence only; `rag` — Qdrant KB).
+  - `config/roles/workers.yaml` is inactive unless a `workers` entry is added to `config/network.yaml`; its descriptions are kept aligned with the active role files.
+- **Canonical mode contract (`common/mode_contract.py`)**:
+  - Both `controller/server.py` and `controller/main.py` normalize incoming `mode`, `response_mode`, and `export_docx` once into `requested_mode` (`auto | conversation | report | coding`), `response_mode` (`conversation | report`), and `response_mode_source` (`explicit | auto`).
+  - `Auto` and omitted mode default to `conversation`. Only explicit UI/API report mode or an unambiguous formal deliverable request (report, case study, executive summary, write-up, `.docx`) selects `report`. Web search requirement is a separate decision and never turns conversation into report mode.
+  - Responses include `diagnostics` (`requested_mode`, `response_mode_source`, `planner_intent`, `validated_intent`, `selected_services`, `response_mode`, `web_search_policy`, `web_search_status`, `overrides`) displayed in the Completed Execution Trace HUD.
+- **Service catalog (`common/registry.py`)**: `get_service_catalog()` exposes only services that are registered in `config/network.yaml`, marked `expose: true` and `selectable: true` in `config/roles/*.yaml`, have an explicit `description`, and point to an existing handler file.
+- **Structured plan (`common/schemas.py`)**:
+  - `PlannerResponse` returns a typed `Plan` containing `request_id`, `objective`, and `steps` (each with `id`, `service`, `task`, `depends_on`, `input`).
+  - `Plan` validates unique step IDs, valid dependency references, no self-dependencies, and acyclicity.
+  - `OrchestratorRequest` accepts `{request_id, query, plan, session_id, context}` directly.
+- **No bypass / no reclassification**:
+  - `controller/server.py` and `controller/main.py` never route queries directly to workers via regex or mode rules. Selected mode is normalized into context and passed to the planner.
+  - `nodes/orchestrator/orchestrator.py` executes the planner's steps mechanically, launching all dependency-ready steps concurrently and waiting for prerequisites before dependent steps.
+  - Workflow traces reflect only the HTTP calls actually executed.
+
+### Completed Execution Trace
+
+- **Where trace events are recorded**: `common/http_client.py` (`_traced_post`) records separate directed `request` and reverse-direction `response` `TraceEvent` objects (`common/schemas.py`) right where `call_planner()`, `call_orchestrator()`, and `call_agent()` send HTTP requests and receive responses, HTTP errors, timeouts, or connection failures. Each query uses a fresh request-scoped list (no global mutable state).
+- **How node addresses are mapped**:
+  - `planner`, `orchestrator`, and worker nodes resolve from `config/network.yaml` and `config/roles/*.yaml` via `common/registry.py`.
+  - The controller's own advertised address uses `laptops.controller.ip` paired with the **actual ASGI/Uvicorn listener port** from the incoming request scope (never assuming `ui_port` when started with a different `--port`). If the listener port cannot be determined, it is reported as unavailable.
+  - `GET /api/v1/cluster` exposes `configured_ui_port`, `actual_port`, and `port_mismatch` when they differ.
+- **When and how the graph renders**: `frontend/workflow_graph.js` renders the trace **after** the query response completes (labeled **Completed Execution Trace**, with no live-tracking claims). If no trace events exist, it displays **Trace unavailable**. It contains zero hard-coded IP addresses or ports and escapes all trace-derived text before inserting it into HTML.
+- **Parallel calls, errors, and undispatched steps**:
+  - Independent concurrent worker calls share overlapping `[started_at, completed_at]` intervals; the UI renders them as parallel branches in the topology view and overlapping horizontal bars in the execution timeline.
+  - Timeouts, connection errors, non-2xx HTTP statuses, and `status="error"` responses appear as explicit failed/timeout reverse-direction response events.
+  - Planned steps that were never dispatched (e.g., skipped after a prerequisite failure or unregistered service) appear in the **Planned Steps Not Dispatched** table and never as network hops.
+- **Limitations**:
+  - Displayed node addresses are the **configured endpoints** the system intended to contact, not verified remote peer identities.
+  - HTTP `200`/success trace outcomes reflect **transport status only**, not proof that a worker model produced a non-fallback answer.
+
+### Knowledge Base & RAG Integration
+
+- **Mounted routes**: `controller/server.py` mounts `rag_agent.api.routes.router` (`/rag/health`, `/rag/ingest`, `/rag/query`, `/rag/documents`, `/rag/documents/{document_id}`, `/rag/process`) **before** the SPA catch-all route, with an API-boundary upload-size limit (`413`) and graceful `503` degradation if dependencies are unavailable. Normal chat continues working when Qdrant/Docker/Ollama are stopped.
+- **Role registration**: `config/roles/worker_2.yaml` exposes `rag` (`rag_agent.agent:handle`) at `/rag/process` with `selectable: false` so general chat does not automatically invoke RAG unless intentionally enabled.
+- **UI integration**: `frontend/knowledge_base.js` + `frontend/knowledge_base.css` (linked from `frontend/index.html`) connect the existing **Knowledge Base** navigation item to the same-origin `/rag/*` routes inside the full-size workspace container without modifying the minified React bundle. Supported file types: `.pdf`, `.docx`, `.txt`, `.md`, `.csv`. Queries use `POST /rag/query` directly (separate from normal chat) and display exact citations or `"insufficient information in the indexed documents"`.
+- **Qdrant & Docker Desktop setup**: See [rag_agent/README.md](rag_agent/README.md), [docker-compose.rag.yml](docker-compose.rag.yml), [.env.example](.env.example), and [scripts/start_qdrant.ps1](scripts/start_qdrant.ps1).
+  - Pull required Ollama models: `ollama pull nomic-embed-text` and `ollama pull qwen3:8b`.
+  - Single-laptop Compose binds Qdrant to `127.0.0.1:6333` with named volume `agentverse_qdrant_data` and `restart: unless-stopped`. Enable **Start Docker Desktop when you sign in** and schedule `scripts/start_qdrant.ps1` at sign-in for background startup.
+  - **WARNING:** Never run `docker compose -f docker-compose.rag.yml down -v` — deleting the named volume permanently destroys indexed data.
+- **Auth scope note**: Optional `RAG_API_KEY` / `RAG_SERVICE_TOKEN` are local-development/service credentials only, not full multi-user authentication. Never place keys in frontend assets.
+
+### Persistent Chat Memory (SQLite)
+
+- **Authoritative store (`memory/`)**: SQLite WAL database configured via `AGENTVERSE_MEMORY_DB` (default `data/agentverse_memory.db`, parent dir created automatically, schema initialized during FastAPI lifespan startup in `controller/server.py`). All database files (`data/`, `*.db`, `*.db-wal`, `*.db-shm`, `*.db-journal`, `*.sqlite`) are gitignored.
+- **Controller endpoints** (zero direct SQL in `controller/server.py`):
+  - `GET /api/v1/conversations` (newest activity first; returns `{conversations, count}`)
+  - `POST /api/v1/conversations` (`201`)
+  - `GET /api/v1/conversations/{conversation_id}` (`400`/`404`/`503`)
+  - `PATCH /api/v1/conversations/{conversation_id}` (rename title)
+  - `DELETE /api/v1/conversations/{conversation_id}` (`200`/`400`/`404`/`503`, cascades to child messages)
+  - `GET /api/v1/memory/health` (SQLite WAL health and conversation count)
+- **Atomic turn persistence & non-fatal errors**: `POST /api/v1/query` accepts optional `conversation_id` (or `session_id` alias), keeps a separate per-turn `request_id`, atomically saves user + assistant exchanges (including `UNAVAILABLE`/`BLOCKED` policy replies), strips secret-like metadata keys (capped at 16 KB), and returns `conversation_id`, `conversation_title`, `history_saved`, and `history_error`. On storage failure, the query still returns its answer with `history_saved: false`.
+- **Multi-turn LLM context forwarding**: Before calling the planner/orchestrator, `controller/server.py` reads prior messages from `memory/` and bounds them using `conversation_memory.context_builder.ContextBuilder` (`MEMORY_MAX_RECENT_MESSAGES`, `MEMORY_MAX_CONTEXT_TOKENS`). Distributed workers stay stateless; `nodes/web_search/agent.py` ignores history/summaries so private chat turns are never sent to DDGS.
+- **Frontend**: [chat_memory.js](frontend/chat_memory.js) & [chat_memory.css](frontend/chat_memory.css) (linked in [index.html](frontend/index.html)) provide the **Recent Chats** sidebar, **New Chat** button, rename/delete controls, thread overlay (positioned above the composer via `ResizeObserver`), dismissible error banners (including `history_saved === false`), dark/light theme support, and HTML escaping — without editing the compiled React bundle.
+- **WAL-safe backup**:
+  ```bash
+  python -c "import sqlite3; src=sqlite3.connect('data/agentverse_memory.db'); dst=sqlite3.connect('data/agentverse_memory.backup.db'); src.backup(dst); dst.close(); src.close()"
+  ```
+- **Privacy note**: AgentVerse currently has no user authentication; anyone with network access to the controller can read or delete stored conversations.
+- **Directory structure addition**: `memory/` (`__init__.py`, `database.py`, `repository.py`, `service.py`, `README.md`, `tests/test_chat_memory.py`).
+
+### Optional Web Evidence Search (DDGS)
+
+- **Chosen provider**: Provider-neutral **DDGS** (`ddgs` package, `nodes/web_search/`, service ID `web_search`). No API key or cloud account is required. Replaces the former Vertex AI Gemini / Google Search grounding integration.
+- **Evidence-only separation**: `web_search` returns normalized candidate search hits (`title`, `url`, `snippet`, `domain`, `published_at`, `rank`, `retrieved_at`, `backend`) and **never** writes prose answers, reports, or DOCX files. When web evidence is needed, the planner plans a `web_search` step followed by a dependent `research` step; local Ollama in `research` authors the answer/report using snippets delimited as untrusted reference data.
+- **Report evaluator**: `nodes/evaluator/report_evaluator.py` checks eligible formal reports authored by `research` using `DDGSWebSearchProvider` and local Ollama snippet comparison (`verification_mode = "ddgs_snippet_verification"`).
+- **Privacy boundary**: Only the minimal public search query (or standalone claim text in the evaluator) is sent to DDGS. Uploaded Knowledge Base / RAG documents, private context, and credentials are **never** forwarded externally.
+- **Known limitation**: DDGS is an unofficial metasearch library whose upstream engines can throttle, return empty results, or change layout. Failures surface truthfully as `NO_RESULTS`, `TIMEOUT`, `RATE_LIMITED`, or `PROVIDER_ERROR` with zero mock results.
+- **Default state**: Disabled (`WEB_SEARCH_ENABLED=false`, `external_access_enabled: false` in `config/controller.yaml`, `selectable: false` in `config/roles/worker_2.yaml`). Local chat and local research continue working without external search.
+- **To enable (one-time setup)**:
+  1. Ensure `ddgs>=9.0.0` is installed (`pip install -r requirements.txt`).
+  2. Set `WEB_SEARCH_ENABLED=true` (and optional `DDGS_BACKEND`, `DDGS_MAX_RESULTS`, `DDGS_TIMEOUT_S`, `DDGS_MAX_RETRIES`, `DDGS_REGION`) in your environment / `.env`.
+  3. Set `web_search.external_access_enabled: true` in `config/controller.yaml` and `selectable: true` on `web_search` in `config/roles/worker_2.yaml`.
+  4. Restart `controller`, `brain`, and `worker_2`.
 
 ---
 
@@ -121,11 +210,11 @@ python run_node.py --role brain
   *Listens on `0.0.0.0:8003`. Exposes `/research/process`.*
 
 #### Option 2: Single Combined Worker Node
-If running both coding and research on one laptop:
+If you add a `workers` entry to `config/network.yaml` to run both coding and research on one laptop:
 ```bash
 python run_node.py --role workers
 ```
-*Listens on `0.0.0.0:8003`. Mounts `/research/process`, `/coding/process`, and `/tools/process`.*
+*Listens on `0.0.0.0:8003`. Mounts `/research/process`, `/coding/process`, and `/tools/process` (only `research` and `coding` are planner-selectable; `tools` is an unimplemented stub).*
 
 ---
 
@@ -194,27 +283,27 @@ curl http://localhost:8000/api/v1/cluster
 AgentVerse/
 ├── config/
 │   ├── network.yaml           # Physical LAN IPs and cluster ports
-│   ├── controller.yaml        # Routing rules and agent mode mappings
-│   └── roles/                 # Node role definitions
-│       ├── brain.yaml         # Orchestrator & Planner handlers
-│       ├── worker_1.yaml      # Worker 1 (Coding) handlers
-│       ├── worker_2.yaml      # Worker 2 (Research) handlers
-│       └── workers.yaml       # Combined worker handlers
+│   ├── controller.yaml        # Controller planner/orchestrator entry configuration
+│   └── roles/                 # Node role definitions & explicit service capabilities
+│       ├── brain.yaml         # Orchestrator & Planner handlers (control plane)
+│       ├── worker_1.yaml      # Worker 1 (Coding) handler & capability description
+│       ├── worker_2.yaml      # Worker 2 (Research) handler & capability description
+│       └── workers.yaml       # Optional combined worker handlers (tools stub excluded)
 ├── controller/
 │   ├── server.py              # Unified FastAPI Gateway & Static UI server
-│   ├── router.py              # Query classification and agent routing
-│   └── main.py                # Legacy controller server
+│   ├── router.py              # Brain planner & orchestrator endpoint lookup
+│   └── main.py                # Legacy controller server (also planner -> orchestrator)
 ├── nodes/
-│   ├── orchestrator/          # Brain supervisor & execution planner
-│   ├── research/              # DuckDuckGo search & web research agent
-│   ├── coding/                # Code synthesis agent & algorithmic fallback
-│   └── tools/                 # Tool router (Web search, calculators)
+│   ├── orchestrator/          # Structured Planner & concurrent plan-executing Orchestrator
+│   ├── research/              # Local LLM research briefing agent (no live web/RAG)
+│   ├── coding/                # Local LLM code generation agent (no sandbox)
+│   └── tools/                 # Placeholder stub (not registered / not selectable)
 ├── common/
-│   ├── schemas.py             # QueryRequest & QueryResponse Pydantic models
-│   ├── llm.py                 # Async Ollama client with mock fallback
-│   ├── http_client.py         # Inter-node HTTP communication client
+│   ├── schemas.py             # Plan, PlanStep, Planner*, Orchestrator*, Query* schemas
+│   ├── llm.py                 # Async Ollama client (raise_on_error support for planner)
+│   ├── http_client.py         # Typed inter-node HTTP clients (planner/orchestrator/agent)
 │   ├── config_loader.py       # YAML configuration loader
-│   └── registry.py            # Node discovery and registry mapping
+│   └── registry.py            # Node registry & explicit service capability catalog
 ├── frontend/                  # Compiled React production bundle
 │   ├── index.html             # Entry point
 │   └── assets/                # Minified JS & CSS bundles
