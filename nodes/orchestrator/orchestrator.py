@@ -37,6 +37,23 @@ def _select_endpoint(service_id: str, registry: Dict[str, List[str]]) -> Optiona
     return endpoints
 
 
+def _is_nonfatal_no_results(step_result: StepExecutionResult, request: OrchestratorRequest) -> bool:
+    """
+    Allows dependent `research` steps to proceed with an explicit `web_search_status='failed'`
+    caveat when DDGS simply returned zero hits (NO_RESULTS) under non-required policy.
+    Hard failures (TIMEOUT, RATE_LIMITED, NOT_CONFIGURED, PROVIDER_ERROR) still fail closed.
+    """
+    if step_result.service != "web_search":
+        return False
+    meta = step_result.metadata if isinstance(step_result.metadata, dict) else {}
+    if meta.get("error_code") != "NO_RESULTS":
+        return False
+    req_policy = str((request.context or {}).get("web_search") or "").strip().lower()
+    if req_policy == "required":
+        return False
+    return True
+
+
 def _combine_step_answers(steps: List[PlanStep], results_by_id: Dict[str, StepExecutionResult]) -> str:
     """Formats step outputs deterministically without extra LLM reclassification or synthesis."""
     ordered = [results_by_id[s.id] for s in steps if s.id in results_by_id]
@@ -125,6 +142,8 @@ async def _dispatch_step(
         step_context["upstream_web_meta"] = upstream_web_meta
         if upstream_web_meta.get("web_search_status") == "completed":
             step_context["web_search_status"] = "completed"
+        elif upstream_web_meta.get("web_search_status") in ("failed", "unavailable"):
+            step_context["web_search_status"] = upstream_web_meta["web_search_status"]
 
     payload = {
         "request_id": request.request_id,
@@ -348,6 +367,16 @@ async def execute_plan(
                             existing_q = upstream_web_meta.setdefault("web_search_queries", [])
                             if dep_meta["query"] not in existing_q:
                                 existing_q.append(dep_meta["query"])
+                    elif dep_meta.get("error_code") == "NO_RESULTS" and not upstream_web_meta.get("web_search_status"):
+                        # Truthfully inform downstream research that search returned no live hits
+                        upstream_web_meta["web_search_status"] = "failed"
+                        upstream_web_meta["knowledge_basis"] = "none"
+                        if dep_meta.get("provider"):
+                            upstream_web_meta["provider"] = dep_meta["provider"]
+                        if dep_meta.get("query"):
+                            existing_q = upstream_web_meta.setdefault("web_search_queries", [])
+                            if dep_meta["query"] not in existing_q:
+                                existing_q.append(dep_meta["query"])
 
                 task = asyncio.create_task(
                     _dispatch_step(
@@ -383,7 +412,7 @@ async def execute_plan(
             sid = running_tasks.pop(task)
             step_result = task.result()
             results_by_id[sid] = step_result
-            if step_result.status == "success":
+            if step_result.status == "success" or _is_nonfatal_no_results(step_result, request):
                 completed_ids.add(sid)
             else:
                 failed_or_skipped_ids.add(sid)
