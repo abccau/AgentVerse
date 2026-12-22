@@ -126,19 +126,31 @@ def _build_planner_prompt(
         "recent events, or \"web_search_required\": true.\n"
         "   - If RESPONSE MODE source is 'explicit', ALWAYS obey the normalized response mode above.\n"
         "C. WEB SEARCH POLICY (separate from response_mode!):\n"
-        "   A casual current-event question needs web search AND STILL uses response_mode=\"conversation\".\n"
-        "   Set \"web_search_required\": true when ANY of these apply (under policy 'auto' or 'required'):\n"
-        "   a) User explicitly asks to search the web, find current sources, or verify claims.\n"
-        "   b) Request depends on current/recent facts (office holders, prices, schedules, laws, versions, "
-        "recent events, 'why are people complaining about [recent event]').\n"
-        "   c) Request asks about events dated after the service model's verified knowledge_as_of date.\n"
-        "   d) Model knowledge_as_of is \"unknown\" AND the requested fact is time-sensitive.\n"
-        "   e) User explicitly asks for citations/sources or a current-state/recent-data report.\n"
-        "   Do NOT set \"web_search_required\": true merely because the user asks for a \"report\" or \"essay\"! "
-        "Evergreen/general-knowledge reports (e.g., 'write a report on importance of movies', "
-        "'write a report on TCP', 'write a report on photosynthesis'), social/identity questions, "
-        "stable conceptual explanations, and pure coding tasks MUST set \"web_search_required\": false under 'auto' "
-        "and go directly to \"research\" (or \"coding\").\n\n"
+        "   Research writes the answer in either case; web_search supplies public evidence when needed.\n"
+        "   - Use research alone (\"web_search_required\": false) for stable explanations, definitions, "
+        "general knowledge, evergreen reports, greetings, identity questions, and pure coding tasks.\n"
+        "   - Use web_search followed by research (\"web_search_required\": true) under policy 'auto' or 'required' when:\n"
+        "     a) User explicitly asks to search the web, find current sources, or verify claims.\n"
+        "     b) Request depends on current/recent facts, changing prices or schedules, office holders, laws, "
+        "latest versions, or recent events.\n"
+        "     c) Request asks about events dated after the service model's verified knowledge_as_of date, "
+        "or model knowledge_as_of is \"unknown\" AND the fact is time-sensitive.\n"
+        "     d) User explicitly asks for external citations/sources or a current-state/recent-data report.\n"
+        "   - A topic name or the word \"research\" alone does NOT require public search.\n"
+        "   - Treat report vs conversation as a separate decision: a report can use either route.\n"
+        "   - For follow-ups, use conversation context: search when the follow-up needs fresh public evidence, "
+        "and include resolved entities in the web_search task.\n"
+        "   - Keep indexed-document questions on \"rag\" when available. For mixed requests (rag + web_search), "
+        "put ONLY minimal public search terms in the web_search task — never private document content.\n"
+        "   - Examples:\n"
+        "     * \"Explain photosynthesis\" (auto) -> web_search_required=false, [research (conversation)]\n"
+        "     * \"Write a report on photosynthesis\" (auto) -> web_search_required=false, [research (report)]\n"
+        "     * \"What is the current inflation rate?\" (auto) -> web_search_required=true, [web_search -> research (conversation)]\n"
+        "     * \"Write a report on recent inflation\" (auto) -> web_search_required=true, [web_search -> research (report)]\n"
+        "     * \"Find current sources on quantum computing\" (auto) -> web_search_required=true, [web_search -> research (conversation)]\n"
+        "     * \"What does our uploaded leave policy PDF say?\" (auto, rag available) -> web_search_required=false, [rag]\n"
+        "     * Follow-up \"What about today's rate?\" (auto) -> web_search_required=true, [web_search -> research (conversation)]\n"
+        "     * Follow-up \"Summarize that definition simply\" (auto) -> web_search_required=false, [research (conversation)]\n\n"
         "PLANNING RULES:\n"
         "1. Select services strictly from AVAILABLE SERVICES based on their declared descriptions.\n"
         "2. Never invent a service ID or assume capabilities not stated in a service's description.\n"
@@ -152,6 +164,7 @@ def _build_planner_prompt(
         "   - \"web_search\" returns evidence ONLY (no prose answer or report).\n"
         "   - Plan \"web_search\" first, then \"research\" with depends_on pointing to that search step, "
         "keeping research's response_mode=\"conversation\" unless a formal report was requested.\n"
+        "   - Only omit \"research\" when the user explicitly requests raw search links/URLs only.\n"
         "8. If web_search_required is true AND WEB SEARCH SERVICE AVAILABLE is NO, still return "
         "\"web_search_required\": true and a clear \"web_search_reason\".\n"
         "9. If a non-search capability is unavailable, return {\"error\": \"<clear explanation>\"}.\n"
@@ -177,6 +190,68 @@ def _build_planner_prompt(
         f"USER REQUEST: {request.query}\n\n"
         "JSON PLAN:"
     )
+
+
+_RAW_LINKS_ONLY_RE = re.compile(
+    r"\b(?:"
+    r"(?:just|only|raw)\s+(?:give\s+(?:me\s+)?|return\s+|show\s+|list\s+)?(?:the\s+)?(?:raw\s+)?(?:web\s+|search\s+)?(?:links|urls)"
+    r"|(?:links|urls)\s+only"
+    r"|no\s+(?:summary|answer|prose|explanation)\s*,?\s*(?:just\s+|only\s+)?(?:links|urls)"
+    r")\b",
+    re.I,
+)
+
+
+def _is_raw_links_only_request(query: str) -> bool:
+    """True only when the user explicitly asks for raw search links/URLs without prose."""
+    return bool(_RAW_LINKS_ONLY_RE.search(query or ""))
+
+
+def _next_step_id(existing_ids: set[str]) -> str:
+    n = len(existing_ids) + 1
+    while f"s{n}" in existing_ids:
+        n += 1
+    return f"s{n}"
+
+
+def _build_search_step(
+    *,
+    existing_ids: set[str],
+    ws_service: str,
+    query: str,
+    effective_policy: str,
+) -> PlanStep:
+    """Creates a minimal, evidence-only search step."""
+    clean_q = (query or "").strip()
+    return PlanStep(
+        id=_next_step_id(existing_ids),
+        service=ws_service,
+        task=clean_q,
+        depends_on=[],
+        input={"query": clean_q, "web_search": effective_policy},
+    )
+
+
+def _ensure_research_depends_on_search(
+    steps: List[PlanStep],
+    ws_step_ids: List[str],
+) -> tuple[List[PlanStep], bool]:
+    """Ensures every research step depends on the plan's web search step(s)."""
+    if not ws_step_ids:
+        return steps, False
+    ws_id_set = set(ws_step_ids)
+    updated: List[PlanStep] = []
+    changed = False
+    for step in steps:
+        if step.service == "research":
+            missing = [wid for wid in ws_step_ids if wid not in step.depends_on and wid != step.id]
+            # Avoid introducing a direct self-loop or reversing a ws_step that depends on this research step
+            if missing and not any(ws_s.id in ws_id_set and step.id in ws_s.depends_on for ws_s in steps):
+                updated.append(step.model_copy(update={"depends_on": list(step.depends_on) + missing}))
+                changed = True
+                continue
+        updated.append(step)
+    return updated, changed
 
 
 def _normalize_unreferenced_duplicate_ids(steps: List[PlanStep]) -> List[PlanStep]:
@@ -364,10 +439,24 @@ async def create_plan(
     is_followup_turn = bool(mem_history) and needs_rag_query_rewrite(request.query, mem_history)
     validation_overrides: List[str] = []
 
+    if effective_policy == "required":
+        if not ws_required:
+            ws_required = True
+            ws_reason = ws_reason or "External web search is required by request policy."
+            validation_overrides.append("forced_web_search_required_by_policy")
+
     if social_query and ws_required and effective_policy == "auto":
         ws_required = False
         ws_reason = ""
         validation_overrides.append("social_identity_no_web_search")
+
+    web_search_limitation: Optional[str] = None
+    if effective_policy == "disabled" and ws_required:
+        web_search_limitation = (
+            "External web search is disabled by policy; this request may need current external verification "
+            "that cannot be performed."
+        )
+        validation_overrides.append("web_search_blocked_by_disabled_policy")
 
     if effective_policy == "auto" and ws_required and not ws_service:
         return PlannerResponse(
@@ -573,47 +662,94 @@ async def create_plan(
 
     steps = _normalize_unreferenced_duplicate_ids(steps)
 
+    # Enforce web_search step presence under 'required' or 'auto' when ws_required=True
+    web_service_ids = {s for s in (ws_cfg["provider_service"], "web_search") if s}
+    has_ws_step = any(s.service in web_service_ids for s in steps)
+    if effective_policy in ("required", "auto") and ws_required and not has_ws_step:
+        if not ws_service:
+            return PlannerResponse(
+                request_id=request.request_id,
+                node="planner",
+                status="error",
+                error="I can't verify this with web sources because web research is unavailable.",
+                available_services=available_services,
+                metadata={
+                    "model": model,
+                    "requested_mode": mode_norm["requested_mode"],
+                    "response_mode_source": mode_norm["response_mode_source"],
+                    "response_mode": mode_norm["response_mode"],
+                    "planner_intent": planner_intent,
+                    "validated_intent": planner_intent,
+                    "knowledge_basis": "none",
+                    "web_search_status": "unavailable",
+                    "web_search_policy": effective_policy,
+                    "web_search_required": True,
+                    "web_search_reason": ws_reason or "Request requires current or externally verified facts.",
+                    "validation_overrides": validation_overrides,
+                    "verification_note": "No approved web search provider is configured.",
+                },
+            )
+        existing_ids = {s.id for s in steps}
+        ws_step = _build_search_step(
+            existing_ids=existing_ids,
+            ws_service=ws_service,
+            query=request.query,
+            effective_policy=effective_policy,
+        )
+        steps.insert(0, ws_step)
+        has_ws_step = True
+        validation_overrides.append(
+            "enforced_required_web_search_step"
+            if effective_policy == "required"
+            else "injected_missing_web_search_step"
+        )
+
+    # Ensure every research step depends on the plan's web_search step(s)
+    ws_step_ids = [s.id for s in steps if s.service in web_service_ids]
+    if ws_step_ids and any(s.service == "research" for s in steps):
+        steps, dep_added = _ensure_research_depends_on_search(steps, ws_step_ids)
+        if dep_added:
+            validation_overrides.append("attached_web_search_dependency")
+
     # Guard: web_search is strictly evidence-only (answer=""). Never leave a web_search step
-    # as the sole deliverable when the user asked a question or requested a report — attach
-    # a downstream `research` step unless the user explicitly only wants raw search links.
+    # as the sole deliverable unless the user explicitly requested raw search links/URLs only.
+    raw_links_only = _is_raw_links_only_request(request.query)
     if (
-        ws_service
+        ws_step_ids
         and "research" in allowed_services
-        and any(s.service == ws_service for s in steps)
         and not any(s.service in ("research", "coding", "rag") for s in steps)
     ):
-        ws_step_ids = [s.id for s in steps if s.service == ws_service]
-        follow_mode = (
-            mode_norm["response_mode"]
-            if mode_norm["response_mode_source"] == "explicit"
-            else ("report" if explicit_report_in_query else "conversation")
-        )
-        follow_input: Dict[str, Any] = {
-            "query": request.query,
-            "response_mode": follow_mode,
-            "web_search": effective_policy,
-            "web_search_status": "not_needed",
-        }
-        if follow_mode == "report" and mode_norm["export_docx"]:
-            follow_input["export_docx"] = True
-        next_num = len(steps) + 1
-        existing_ids = {s.id for s in steps}
-        while f"s{next_num}" in existing_ids:
-            next_num += 1
-        steps.append(
-            PlanStep(
-                id=f"s{next_num}",
-                service="research",
-                task=(
-                    f"Author a formal report answering: {request.query}"
-                    if follow_mode == "report"
-                    else f"Answer conversationally using the retrieved web evidence: {request.query}"
-                ),
-                depends_on=ws_step_ids,
-                input=follow_input,
+        if raw_links_only:
+            validation_overrides.append("allowed_raw_links_only_web_search")
+        else:
+            follow_mode = (
+                mode_norm["response_mode"]
+                if mode_norm["response_mode_source"] == "explicit"
+                else ("report" if explicit_report_in_query else "conversation")
             )
-        )
-        validation_overrides.append("appended_research_after_evidence_only_web_search")
+            follow_input: Dict[str, Any] = {
+                "query": request.query,
+                "response_mode": follow_mode,
+                "web_search": effective_policy,
+                "web_search_status": "not_needed",
+            }
+            if follow_mode == "report" and mode_norm["export_docx"]:
+                follow_input["export_docx"] = True
+            existing_ids = {s.id for s in steps}
+            steps.append(
+                PlanStep(
+                    id=_next_step_id(existing_ids),
+                    service="research",
+                    task=(
+                        f"Author a formal report answering: {request.query}"
+                        if follow_mode == "report"
+                        else f"Answer conversationally using the retrieved web evidence: {request.query}"
+                    ),
+                    depends_on=list(ws_step_ids),
+                    input=follow_input,
+                )
+            )
+            validation_overrides.append("appended_research_after_evidence_only_web_search")
 
     # Remove dangling dependencies if a web_search step was deterministically dropped for social/identity
     kept_ids = {s.id for s in steps}
@@ -650,7 +786,7 @@ async def create_plan(
     plan_ws_status = (
         "disabled"
         if effective_policy == "disabled"
-        else ("planned" if (ws_service and any(s.service == ws_service for s in plan.steps)) else "not_needed")
+        else ("planned" if any(s.service in web_service_ids for s in plan.steps) else "not_needed")
     )
     research_steps = [s for s in plan.steps if s.service == "research"]
     has_coding = any(s.service == "coding" for s in plan.steps)
@@ -671,26 +807,31 @@ async def create_plan(
     else:
         validated_intent = "conversation"
 
+    response_meta: Dict[str, Any] = {
+        "model": model,
+        "requested_mode": mode_norm["requested_mode"],
+        "response_mode_source": mode_norm["response_mode_source"],
+        "response_mode": final_response_mode,
+        "planner_intent": planner_intent,
+        "validated_intent": validated_intent,
+        "selected_services": [s.service for s in plan.steps],
+        "validation_overrides": validation_overrides,
+        "web_search_policy": effective_policy,
+        "web_search_required": ws_required,
+        "web_search_reason": ws_reason,
+        "web_search_status": plan_ws_status,
+    }
+    if web_search_limitation:
+        response_meta["web_search_limitation"] = web_search_limitation
+        response_meta["verification_note"] = web_search_limitation
+
     return PlannerResponse(
         request_id=request.request_id,
         node="planner",
         status="success",
         plan=plan,
         available_services=available_services,
-        metadata={
-            "model": model,
-            "requested_mode": mode_norm["requested_mode"],
-            "response_mode_source": mode_norm["response_mode_source"],
-            "response_mode": final_response_mode,
-            "planner_intent": planner_intent,
-            "validated_intent": validated_intent,
-            "selected_services": [s.service for s in plan.steps],
-            "validation_overrides": validation_overrides,
-            "web_search_policy": effective_policy,
-            "web_search_required": ws_required,
-            "web_search_reason": ws_reason,
-            "web_search_status": plan_ws_status,
-        },
+        metadata=response_meta,
     )
 
 

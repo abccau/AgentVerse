@@ -5,7 +5,8 @@ import os
 from typing import get_type_hints
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from common.config_loader import load_config, merge_configs
@@ -16,6 +17,31 @@ load_dotenv_if_present()
 
 app = FastAPI()
 agents_registry = {}
+_rag_router_mounted = False
+_rag_max_upload_request_bytes = 100 * 1024 * 1024  # 100 MB fallback
+
+
+@app.middleware("http")
+async def _enforce_rag_upload_limit(request: Request, call_next):
+    if _rag_router_mounted and request.method == "POST" and request.url.path == "/rag/ingest":
+        raw_len = request.headers.get("content-length")
+        if raw_len is not None:
+            try:
+                if int(raw_len) > _rag_max_upload_request_bytes:
+                    limit_mb = round(_rag_max_upload_request_bytes / (1024 * 1024), 1)
+                    return JSONResponse(
+                        status_code=413,
+                        content={
+                            "detail": f"Upload request exceeds server limit ({limit_mb} MB).",
+                            "status": "error",
+                        },
+                    )
+            except ValueError:
+                return JSONResponse(
+                    status_code=400,
+                    content={"detail": "Invalid Content-Length header.", "status": "error"},
+                )
+    return await call_next(request)
 
 
 @app.get("/health")
@@ -66,6 +92,47 @@ def mount_agent(name: str, handler_path: str):
     }
 
 
+def mount_rag_router():
+    """Mounts the full /rag/* management API (including /rag/process) exactly once."""
+    global _rag_router_mounted, _rag_max_upload_request_bytes
+    if _rag_router_mounted:
+        return
+    from rag_agent.api.routes import router as rag_router
+    from rag_agent.config import get_settings as get_rag_settings
+
+    try:
+        rs = get_rag_settings()
+        _rag_max_upload_request_bytes = int(
+            (rs.max_file_size_mb * rs.max_batch_files + 5.0) * 1024 * 1024
+        )
+    except Exception:
+        pass
+
+    app.include_router(rag_router)
+    _rag_router_mounted = True
+    agents_registry["rag"] = {
+        "endpoint": "/rag/process",
+        "request_model": "QueryRequest",
+        "routes_prefix": "/rag",
+    }
+
+
+def mount_role_agents(role_cfg: dict) -> None:
+    """Mounts all exposed agents defined in a role configuration."""
+    for agent in role_cfg.get("agents", []):
+        if not agent.get("expose"):
+            continue
+        name = agent["name"]
+        if name == "rag":
+            mount_rag_router()
+            print("Mounted full RAG API router at /rag/* (includes /rag/process, request=QueryRequest)")
+        else:
+            handler_path = agent.get("handler")
+            mount_agent(name, handler_path)
+            info = agents_registry[name]
+            print(f"Mounted {name} at {info['endpoint']} (request={info['request_model']})")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run an AgentVerse distributed node")
     parser.add_argument("--role", required=True, nargs="+", help="Role name, e.g. brain, worker_1, worker_2")
@@ -111,12 +178,7 @@ if __name__ == "__main__":
     port = laptops[laptop_name].get("port", network_config.get("network", {}).get("default_node_port", 8000))
     bind_host = config.get("bind_host", "0.0.0.0")
 
-    for agent in config.get("agents", []):
-        if agent.get("expose"):
-            handler_path = agent.get("handler")
-            mount_agent(agent["name"], handler_path)
-            info = agents_registry[agent["name"]]
-            print(f"Mounted {agent['name']} at {info['endpoint']} (request={info['request_model']})")
+    mount_role_agents(config)
 
     print(f"Starting {role} node on {bind_host}:{port} (Announced IP: {ip})")
     uvicorn.run(app, host=bind_host, port=port)

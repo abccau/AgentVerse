@@ -1,8 +1,28 @@
 import os
 from typing import Dict, Optional, Tuple
+from urllib.parse import urlparse
 
 from common.config_loader import load_config
 from common.registry import get_registry
+
+
+def get_rag_worker_origin(base_dir: Optional[str] = None) -> str:
+    """
+    Returns the origin (e.g. 'http://10.34.9.48:8004') of the worker hosting the RAG service,
+    resolved from the cluster registry (config/network.yaml + config/roles/*.yaml).
+    Raises RuntimeError if no exposed 'rag' service is registered.
+    """
+    registry = get_registry(base_dir=base_dir)
+    rag_urls = registry.get("rag") or []
+    if not rag_urls:
+        raise RuntimeError(
+            "RAG service 'rag' is not registered in the cluster registry. "
+            f"Active services: {sorted(registry.keys())}"
+        )
+    parsed = urlparse(rag_urls[0])
+    if not parsed.scheme or not parsed.netloc:
+        raise RuntimeError(f"Invalid registered RAG endpoint URL: '{rag_urls[0]}'.")
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def get_brain_endpoints(base_dir: Optional[str] = None) -> Tuple[str, str]:

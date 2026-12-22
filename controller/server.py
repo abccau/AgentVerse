@@ -6,13 +6,13 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 # Add project root to sys.path
@@ -36,7 +36,7 @@ from common.schemas import (
     TraceEvent,
     TraceNode,
 )
-from controller.router import get_brain_endpoints
+from controller.router import get_brain_endpoints, get_rag_worker_origin
 from conversation_memory.context_builder import ContextBuilder
 from memory import (
     ConversationNotFoundError,
@@ -70,59 +70,211 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount existing RAG API router BEFORE the SPA catch-all route so /rag/* never returns index.html.
-# Normal chat stays usable even if RAG dependencies, Qdrant, or Ollama are unavailable.
-_RAG_ROUTER_AVAILABLE = False
-_RAG_IMPORT_ERROR: Optional[str] = None
-_RAG_MAX_UPLOAD_REQUEST_BYTES = 100 * 1024 * 1024  # 100 MB hard boundary fallback
-try:
-    from rag_agent.api.routes import router as rag_router
-    from rag_agent.config import get_settings as _get_rag_settings
-
+# Forward browser-facing /rag/* routes to the configured remote RAG worker (e.g., worker_2).
+# The Controller does NOT import rag_agent or require local Qdrant/Ollama dependencies.
+# Normal chat stays usable even when the RAG worker, Qdrant, or Ollama are unavailable.
+def _compute_rag_max_upload_bytes() -> int:
     try:
-        _rs = _get_rag_settings()
-        _RAG_MAX_UPLOAD_REQUEST_BYTES = int(
-            (_rs.max_file_size_mb * _rs.max_batch_files + 5.0) * 1024 * 1024
-        )
+        max_file_mb = float(os.getenv("RAG_MAX_FILE_SIZE_MB", "25"))
+        max_batch = int(os.getenv("RAG_MAX_BATCH_FILES", "20"))
+        if max_file_mb > 0 and max_batch > 0:
+            return int((max_file_mb * max_batch + 5.0) * 1024 * 1024)
+    except ValueError:
+        pass
+    return 100 * 1024 * 1024  # 100 MB fallback
+
+
+_RAG_MAX_UPLOAD_REQUEST_BYTES = _compute_rag_max_upload_bytes()
+_RAG_FORWARD_HEADERS = (
+    "accept",
+    "content-type",
+    "authorization",
+    "x-rag-api-key",
+    "x-rag-organization",
+    "x-rag-department",
+    "x-rag-access-level",
+)
+
+
+def _get_rag_timeouts() -> Dict[str, float]:
+    base_timeout = 120.0
+    try:
+        net_cfg = load_config(os.path.join(BASE_DIR, "config", "network.yaml"))
+        raw = (net_cfg.get("network") or {}).get("request_timeout_s")
+        if raw is not None and float(raw) > 0:
+            base_timeout = float(raw)
     except Exception:
         pass
-    app.include_router(rag_router)
-    _RAG_ROUTER_AVAILABLE = True
-except Exception as _exc:
-    _RAG_IMPORT_ERROR = str(_exc)
+    return {
+        "health": 15.0,
+        "list": 30.0,
+        "delete": 30.0,
+        "query": max(120.0, base_timeout),
+        "ingest": max(180.0, base_timeout),
+    }
+
+
+def _build_rag_forward_headers(request: Request) -> Dict[str, str]:
+    headers: Dict[str, str] = {}
+    for name in _RAG_FORWARD_HEADERS:
+        val = request.headers.get(name)
+        if val is not None:
+            headers[name] = val
+
+    # Server-side credential injection when the browser did not provide credentials
+    if "x-rag-api-key" not in headers and "authorization" not in headers:
+        api_key = (os.getenv("RAG_API_KEY") or "").strip()
+        service_token = (os.getenv("RAG_SERVICE_TOKEN") or "").strip()
+        if api_key:
+            headers["x-rag-api-key"] = api_key
+        elif service_token:
+            headers["authorization"] = f"Bearer {service_token}"
+
+    return headers
+
+
+async def _read_bounded_body(request: Request, max_bytes: int) -> Optional[bytes]:
+    buf = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            return None
+    return bytes(buf)
+
+
+async def _forward_rag_request(
+    request: Request,
+    worker_path: str,
+    *,
+    timeout_key: str,
+    body: Optional[bytes] = None,
+) -> Response:
+    try:
+        origin = get_rag_worker_origin(base_dir=BASE_DIR)
+    except RuntimeError as exc:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": str(exc), "status": "unavailable"},
+        )
+
+    target_url = f"{origin}{worker_path}"
+    timeout_s = _get_rag_timeouts()[timeout_key]
+    headers = _build_rag_forward_headers(request)
+    params = list(request.query_params.multi_items()) or None
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as client:
+            upstream = await client.request(
+                method=request.method,
+                url=target_url,
+                params=params,
+                headers=headers,
+                content=body,
+            )
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as exc:
+        logger.warning("RAG worker unavailable at %s (%s)", origin, exc.__class__.__name__)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": f"RAG worker unavailable at {origin}. Ensure worker_2 is running.",
+                "status": "unavailable",
+            },
+        )
+    except httpx.TimeoutException:
+        logger.warning("RAG worker request timed out (%s %s, %.1fs)", request.method, worker_path, timeout_s)
+        return JSONResponse(
+            status_code=504,
+            content={
+                "detail": f"RAG worker request timed out after {timeout_s:g}s.",
+                "status": "unavailable",
+            },
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("Error forwarding RAG request to %s: %s", origin, exc.__class__.__name__)
+        return JSONResponse(
+            status_code=502,
+            content={
+                "detail": f"Failed to reach RAG worker at {origin}.",
+                "status": "unavailable",
+            },
+        )
+
+    resp_headers: Dict[str, str] = {}
+    content_type = upstream.headers.get("content-type")
+    if content_type:
+        resp_headers["content-type"] = content_type
+    cache_control = upstream.headers.get("cache-control")
+    if cache_control:
+        resp_headers["cache-control"] = cache_control
+
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        headers=resp_headers,
+    )
 
 
 @app.middleware("http")
 async def _rag_upload_limit_and_guard(request: Request, call_next):
     path = request.url.path
-    if path == "/rag" or path.startswith("/rag/"):
-        if not _RAG_ROUTER_AVAILABLE:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "detail": f"RAG module unavailable: {_RAG_IMPORT_ERROR or 'import failed'}",
-                    "status": "unavailable",
-                },
-            )
-        if request.method == "POST" and path == "/rag/ingest":
-            raw_len = request.headers.get("content-length")
-            if raw_len is not None:
-                try:
-                    if int(raw_len) > _RAG_MAX_UPLOAD_REQUEST_BYTES:
-                        limit_mb = round(_RAG_MAX_UPLOAD_REQUEST_BYTES / (1024 * 1024), 1)
-                        return JSONResponse(
-                            status_code=413,
-                            content={
-                                "detail": f"Upload request exceeds server limit ({limit_mb} MB).",
-                                "status": "error",
-                            },
-                        )
-                except ValueError:
+    if request.method == "POST" and path == "/rag/ingest":
+        raw_len = request.headers.get("content-length")
+        if raw_len is not None:
+            try:
+                if int(raw_len) > _RAG_MAX_UPLOAD_REQUEST_BYTES:
+                    limit_mb = round(_RAG_MAX_UPLOAD_REQUEST_BYTES / (1024 * 1024), 1)
                     return JSONResponse(
-                        status_code=400,
-                        content={"detail": "Invalid Content-Length header.", "status": "error"},
+                        status_code=413,
+                        content={
+                            "detail": f"Upload request exceeds server limit ({limit_mb} MB).",
+                            "status": "error",
+                        },
                     )
+            except ValueError:
+                return JSONResponse(
+                    status_code=400,
+                    content={"detail": "Invalid Content-Length header.", "status": "error"},
+                )
     return await call_next(request)
+
+
+@app.get("/rag/health")
+async def proxy_rag_health(request: Request):
+    return await _forward_rag_request(request, "/rag/health", timeout_key="health")
+
+
+@app.post("/rag/ingest")
+async def proxy_rag_ingest(request: Request):
+    body = await _read_bounded_body(request, _RAG_MAX_UPLOAD_REQUEST_BYTES)
+    if body is None:
+        limit_mb = round(_RAG_MAX_UPLOAD_REQUEST_BYTES / (1024 * 1024), 1)
+        return JSONResponse(
+            status_code=413,
+            content={
+                "detail": f"Upload request exceeds server limit ({limit_mb} MB).",
+                "status": "error",
+            },
+        )
+    return await _forward_rag_request(request, "/rag/ingest", timeout_key="ingest", body=body)
+
+
+@app.post("/rag/query")
+async def proxy_rag_query(request: Request):
+    body = await request.body()
+    return await _forward_rag_request(request, "/rag/query", timeout_key="query", body=body)
+
+
+@app.get("/rag/documents")
+async def proxy_rag_list_documents(request: Request):
+    return await _forward_rag_request(request, "/rag/documents", timeout_key="list")
+
+
+@app.delete("/rag/documents/{document_id}")
+async def proxy_rag_delete_document(document_id: str, request: Request):
+    encoded_id = quote(document_id, safe="")
+    return await _forward_rag_request(request, f"/rag/documents/{encoded_id}", timeout_key="delete")
 
 frontend_dir = os.path.join(BASE_DIR, "frontend")
 

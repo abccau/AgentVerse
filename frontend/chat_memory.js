@@ -362,7 +362,7 @@
     });
   }
 
-  function buildMessageNode(role, label, content, timestamp, isPending) {
+  function buildMessageNode(role, label, content, timestamp, isPending, metadata) {
     const group = document.createElement('div');
     group.className = `av-cm-msg-group ${role}${isPending ? ' pending' : ''}`;
 
@@ -382,7 +382,21 @@
 
     const bubble = document.createElement('div');
     bubble.className = 'av-cm-msg-bubble';
-    bubble.textContent = content || '';
+    if (role === 'assistant' && !isPending && window.AgentVerseMarkdown) {
+      const meta = metadata && typeof metadata === 'object' ? metadata : {};
+      const prov = meta.provenance && typeof meta.provenance === 'object' ? meta.provenance : {};
+      const citations = Array.isArray(prov.citations) ? prov.citations : [];
+      const sources = Array.isArray(prov.sources) && prov.sources.length > 0
+        ? prov.sources
+        : (Array.isArray(meta.sources) ? meta.sources : []);
+      window.AgentVerseMarkdown.renderInto(bubble, content || '', {
+        citations,
+        sources,
+        showSourcesFooter: true,
+      });
+    } else {
+      bubble.textContent = content || '';
+    }
 
     group.appendChild(hdr);
     group.appendChild(bubble);
@@ -449,7 +463,9 @@
       msgs.forEach((m) => {
         const role = m.role === 'user' ? 'user' : 'assistant';
         const label = role === 'user' ? 'You' : 'AgentVerse Orchestrator';
-        thread.appendChild(buildMessageNode(role, label, m.content || '', formatRelative(m.created_at), false));
+        thread.appendChild(
+          buildMessageNode(role, label, m.content || '', formatRelative(m.created_at), false, m.metadata)
+        );
       });
     }
 

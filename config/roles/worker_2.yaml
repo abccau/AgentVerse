@@ -6,7 +6,7 @@ agents:
     expose: true
     selectable: true
     handler: "nodes.research.research_agent:handle"
-    model: "qwen2.5:1.5b"
+    model: "qwen3.5:4b"
     description: "General natural-language assistant for non-coding conversation, greetings, identity questions, conceptual explanations, current-event answers, and formal reports. Defaults to concise conversation mode (input.response_mode='conversation'); use 'report' only when the user explicitly requests a formal report, case study, executive summary, or document (optional input.export_docx=true only for explicit Word report export). Uses a local LLM and any upstream web evidence passed by the orchestrator; does not search the web directly."
   - name: web_search
     expose: true
@@ -18,5 +18,5 @@ agents:
     expose: true
     selectable: true
     handler: "rag_agent.agent:handle"
-    model: "qwen2.5:1.5b"
-    description: "Retrieves grounded context and citations from documents indexed in the local/LAN Qdrant knowledge base. Exposed at /rag/process for explicit orchestration; disabled from automatic general-chat planner selection unless intentionally enabled."
+    model: "qwen3.5:4b"
+    description: "Answers questions grounded in private/internal documents uploaded to the local/LAN Knowledge Base (Qdrant) and returns exact document/page citations. Select ONLY when the user asks about uploaded, indexed, internal, or knowledge-base documents (such as company policies, PDFs, SOPs, manuals, or uploaded files). Do NOT select for greetings, general knowledge, coding, or public current events — use 'research' for general conversation/reports and 'web_search' for public web evidence."

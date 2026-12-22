@@ -493,10 +493,21 @@
         : '<div class="av-kb-alert warn">No citations returned.</div>';
 
       out.innerHTML = `
-        <div class="av-kb-answer-box">${escapeHtml(data.answer || '')}</div>
+        <div class="av-kb-answer-box" id="av-kb-answer-rendered"></div>
         <div class="av-kb-hint av-kb-mono">Model: ${escapeHtml(data.model || '—')} · Embed: ${escapeHtml(data.embedding_model || '—')} · ${escapeHtml(data.retrieved_chunks || 0)} chunk(s) · ${escapeHtml(data.processing_time_ms || 0)}ms</div>
         ${citationsHtml}
       `;
+      const ansEl = out.querySelector('#av-kb-answer-rendered');
+      if (ansEl) {
+        if (window.AgentVerseMarkdown) {
+          window.AgentVerseMarkdown.renderInto(ansEl, data.answer || '', {
+            citations: sources,
+            showSourcesFooter: false,
+          });
+        } else {
+          ansEl.textContent = data.answer || '';
+        }
+      }
     } catch (e) {
       out.innerHTML = `<div class="av-kb-alert err">Network error querying knowledge base: ${escapeHtml(e.message)}</div>`;
     } finally {

@@ -82,36 +82,47 @@ docker run --rm -v agentverse_qdrant_data:/storage -v "${PWD}:/backup" alpine sh
 docker compose -f docker-compose.rag.yml start
 ```
 
-## Starting Services
+## Starting Services (Remote RAG Worker Architecture)
 
-1. **Start Qdrant** (`scripts/start_qdrant.ps1` or `docker compose -f docker-compose.rag.yml up -d`) and ensure **Ollama** is running with `nomic-embed-text` and `qwen3:8b`.
-2. **Start the Controller & UI** (mounts `/rag/*` before the SPA catch-all route and serves the full-size Knowledge Base view via `frontend/knowledge_base.js`):
+RAG ingestion, retrieval, and generation run on **Worker 2** (`run_node.py --role worker_2`), using Worker 2's local Ollama and Qdrant settings. The **Controller** serves the dashboard and forwards browser-facing `/rag/*` requests to Worker 2 using the address/port registered in `config/network.yaml` + `config/roles/worker_2.yaml`.
+
+1. **On Worker 2 — configure `.env` and start dependencies:**
+   - Pull installed models (e.g., `ollama pull nomic-embed-text` and `ollama pull qwen3.5:4b` or `qwen3:8b`).
+   - Set `RAG_OLLAMA_URL`, `RAG_QDRANT_URL`, `RAG_EMBEDDING_MODEL`, and `RAG_LLM_MODEL` in Worker 2's `.env` to match the models and endpoints actually running there (keep `QDRANT_BIND_ADDR` aligned with `RAG_QDRANT_URL` if binding Qdrant to a LAN IP).
+   - Start Qdrant (`scripts/start_qdrant.ps1` or `docker compose -f docker-compose.rag.yml up -d`) — preserving the existing `agentverse_qdrant_data` volume.
+   - Start Worker 2 (mounts the full `/rag/*` API router including `/rag/process` once, alongside `/research/process` and `/web_search/process`):
+     ```powershell
+     python run_node.py --role worker_2
+     ```
+2. **On the Controller — start the gateway & UI** (no local RAG dependencies, Qdrant, or Ollama required on the Controller):
    ```powershell
-   python -m uvicorn controller.server:app --host 0.0.0.0 --port 8000
+   python -m uvicorn controller.server:app --host 0.0.0.0 --port 8501
    ```
-3. *(Optional)* **Start Worker 2** (exposes `/rag/process` with `selectable: false` so general chat planner does not auto-invoke RAG unless intentionally enabled):
-   ```powershell
-   python run_node.py --role worker_2
-   ```
+   - The **Knowledge Base UI** (`frontend/knowledge_base.js`) calls same-origin `/rag/*` on the Controller, which forwards to Worker 2 with bounded timeouts and returns `503` if Worker 2 is offline (normal chat stays usable).
+   - **Chat orchestration** uses the existing Planner → Orchestrator flow. With `selectable: true` on `rag` in `config/roles/worker_2.yaml`, document-grounded questions are planned to `rag` and dispatched to `/rag/process` with citations preserved, while greetings, general knowledge, coding, and public web searches stay on their existing paths.
 
-## API Endpoints (Same-Origin on Controller)
+## API Endpoints (Browser → Controller → Worker 2)
 
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/rag/health` | Check Ollama LLM, embedding model, and Qdrant connectivity (`healthy` / `degraded`) |
-| `POST` | `/rag/ingest` | Multipart upload (`files`) with server-side size limit (`413` if exceeded) |
-| `POST` | `/rag/query` | Semantic retrieval + grounded answer with structured citations |
-| `GET` | `/rag/documents` | List indexed documents within caller scope |
-| `DELETE` | `/rag/documents/{document_id}` | Delete a document and its chunks within caller scope |
-| `POST` | `/rag/process` | Inter-node handler (`QueryRequest` → `QueryResponse`) on `worker_2` |
+| Method | Controller Path | Worker 2 Path | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/rag/health` | `/rag/health` | Check Worker 2 Ollama LLM, embedding model, and Qdrant connectivity (`healthy` / `degraded`) |
+| `POST` | `/rag/ingest` | `/rag/ingest` | Multipart upload (`files`) forwarded with server-side size limit (`413` if exceeded) |
+| `POST` | `/rag/query` | `/rag/query` | Semantic retrieval + grounded answer with structured citations |
+| `GET` | `/rag/documents` | `/rag/documents` | List indexed documents within caller scope (preserves query parameters) |
+| `DELETE` | `/rag/documents/{document_id}` | `/rag/documents/{document_id}` | Delete a document and its chunks within caller scope |
+| `POST` | *(internal only)* | `/rag/process` | Inter-node handler (`QueryRequest` → `QueryResponse`) invoked by the Orchestrator |
+
+*(If `RAG_API_KEY` or `RAG_SERVICE_TOKEN` is set on Worker 2, set the matching server-side env var on the Controller so it injects credentials when forwarding; never place keys in frontend files.)*
 
 ## Troubleshooting
 
-- **Qdrant unavailable in `/rag/health`:** Start Docker Desktop / Docker Engine and run `scripts/start_qdrant.ps1`. Confirm `http://127.0.0.1:6333/readyz`.
-- **Embedding model missing:** Run `ollama pull nomic-embed-text`.
-- **Answer model missing:** Run `ollama pull qwen3:8b` (or set `RAG_LLM_MODEL` in `.env` to an installed model).
-- **DOCX upload fails with missing parser:** Run `pip install -r requirements/rag.txt` (includes `python-docx`).
-- **Upload rejected with HTTP `413`:** Request body exceeded the Controller's API-boundary limit derived from `RAG_MAX_FILE_SIZE_MB * RAG_MAX_BATCH_FILES + 5 MB`.
+- **Knowledge Base shows `RAG worker unavailable` (`503`):** Ensure `python run_node.py --role worker_2` is running and reachable at the IP/port configured in `config/network.yaml`, and check Windows Firewall allows inbound TCP on Worker 2's port.
+- **Qdrant unavailable in `/rag/health`:** On Worker 2, start Docker Desktop / Docker Engine and run `scripts/start_qdrant.ps1`. Confirm `<RAG_QDRANT_URL>/readyz`.
+- **Embedding model missing:** On Worker 2, run `ollama pull nomic-embed-text` (or match `RAG_EMBEDDING_MODEL` in Worker 2's `.env`).
+- **Answer model missing:** On Worker 2, run `ollama pull qwen3:8b` or set `RAG_LLM_MODEL` in Worker 2's `.env` to an installed model (e.g., `qwen3.5:4b`).
+- **DOCX upload fails with missing parser:** On Worker 2, run `pip install -r requirements/rag.txt` (includes `python-docx`).
+- **Upload rejected with HTTP `413`:** Request body exceeded the Controller/Worker API-boundary limit derived from `RAG_MAX_FILE_SIZE_MB * RAG_MAX_BATCH_FILES + 5 MB`.
+- **Request times out (`504`):** Large PDF ingestion or cold LLM generation exceeded the bounded proxy timeout on the Controller.
 
 ## Running Tests
 

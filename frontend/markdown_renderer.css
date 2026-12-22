@@ -1,0 +1,329 @@
+/* AgentVerse — ChatGPT-style Markdown & Citation Typography */
+
+.av-md-body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: inherit;
+  word-break: break-word;
+  white-space: normal;
+}
+
+.av-md-body > *:first-child {
+  margin-top: 0;
+}
+
+.av-md-body > *:last-child {
+  margin-bottom: 0;
+}
+
+.av-md-p {
+  margin: 0 0 0.7rem;
+}
+
+.av-md-h {
+  font-family: 'Outfit', 'Inter', system-ui, sans-serif;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  margin: 1.05rem 0 0.45rem;
+}
+
+.av-md-h1 { font-size: 1.3rem; }
+.av-md-h2 { font-size: 1.12rem; border-bottom: 1px solid rgba(148, 163, 184, 0.22); padding-bottom: 0.22rem; }
+.av-md-h3 { font-size: 1rem; }
+.av-md-h4, .av-md-h5, .av-md-h6 { font-size: 0.92rem; opacity: 0.95; }
+
+.av-md-list {
+  margin: 0.3rem 0 0.75rem;
+  padding-left: 1.35rem;
+}
+
+ul.av-md-list { list-style-type: disc; }
+ol.av-md-list { list-style-type: decimal; }
+.av-md-list .av-md-list { margin: 0.25rem 0 0.2rem; }
+
+.av-md-li {
+  margin-bottom: 0.28rem;
+}
+
+.av-md-hr {
+  border: 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  margin: 0.9rem 0;
+}
+
+.av-md-quote {
+  margin: 0.65rem 0;
+  padding: 0.45rem 0.85rem;
+  border-left: 3px solid #6366f1;
+  background: rgba(99, 102, 241, 0.08);
+  border-radius: 0 0.45rem 0.45rem 0;
+}
+
+.av-md-inline-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82em;
+  padding: 0.12rem 0.36rem;
+  border-radius: 0.3rem;
+  background: rgba(148, 163, 184, 0.18);
+  color: inherit;
+}
+
+.av-md-link {
+  color: #818cf8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.av-md-link:hover {
+  color: #a5b4fc;
+}
+
+.bg-white .av-md-link {
+  color: #4f46e5;
+}
+
+.bg-white .av-md-link:hover {
+  color: #4338ca;
+}
+
+/* Fenced Code Blocks */
+.av-md-code-block {
+  margin: 0.7rem 0;
+  border-radius: 0.65rem;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: #0b1120;
+  color: #e2e8f0;
+}
+
+.av-md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.75rem;
+  background: rgba(30, 41, 59, 0.9);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 0.72rem;
+}
+
+.av-md-code-lang {
+  font-family: 'JetBrains Mono', monospace;
+  color: #94a3b8;
+  text-transform: lowercase;
+}
+
+.av-md-copy-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.7);
+  color: #cbd5e1;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.16rem 0.55rem;
+  border-radius: 0.35rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.av-md-copy-btn:hover {
+  background: rgba(99, 102, 241, 0.25);
+  border-color: rgba(129, 140, 248, 0.6);
+  color: #fff;
+}
+
+.av-md-copy-btn.copied {
+  border-color: rgba(16, 185, 129, 0.6);
+  color: #6ee7b7;
+}
+
+.av-md-pre {
+  margin: 0;
+  padding: 0.8rem 0.95rem;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+/* Responsive Markdown Tables */
+.av-md-table-wrap {
+  margin: 0.75rem 0;
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 0.6rem;
+}
+
+.av-md-table {
+  width: 100%;
+  min-width: 320px;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.av-md-table th,
+.av-md-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  vertical-align: top;
+}
+
+.av-md-table thead th {
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.av-md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.av-md-table tbody tr:hover td {
+  background: rgba(99, 102, 241, 0.06);
+}
+
+/* Inline Numbered Citations */
+.av-md-cite-link,
+.av-md-cite-doc,
+.av-md-cite-note {
+  display: inline-block;
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1.1;
+  vertical-align: super;
+  padding: 0.1rem 0.28rem;
+  margin: 0 0.08rem;
+  border-radius: 0.3rem;
+  text-decoration: none;
+}
+
+.av-md-cite-link {
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.22);
+  border: 1px solid rgba(129, 140, 248, 0.35);
+}
+
+.av-md-cite-link:hover {
+  background: rgba(99, 102, 241, 0.38);
+  color: #fff;
+}
+
+.bg-white .av-md-cite-link {
+  color: #4338ca;
+  background: #eef2ff;
+  border-color: #c7d2fe;
+}
+
+.av-md-cite-doc {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.bg-white .av-md-cite-doc {
+  color: #047857;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.av-md-cite-note {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+/* Compact Sources Footer */
+.av-md-sources {
+  margin-top: 0.9rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.av-md-sources-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.68;
+  margin-bottom: 0.28rem;
+}
+
+.av-md-sources-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+}
+
+.av-md-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  text-decoration: none;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.35);
+  color: inherit;
+}
+
+.bg-white .av-md-source-pill {
+  background: #f8fafc;
+}
+
+.av-md-source-pill.web:hover {
+  border-color: rgba(129, 140, 248, 0.65);
+  background: rgba(99, 102, 241, 0.18);
+}
+
+.av-md-source-pill.doc {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.av-md-source-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(99, 102, 241, 0.28);
+  color: inherit;
+}
+
+.av-md-source-pill.doc .av-md-source-idx {
+  background: rgba(16, 185, 129, 0.28);
+}
+
+.av-md-source-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.av-md-source-meta {
+  font-size: 0.68rem;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .av-md-body {
+    font-size: 0.85rem;
+  }
+  .av-md-source-title {
+    max-width: 165px;
+  }
+}

@@ -143,7 +143,17 @@ class DDGSWebSearchProvider(WebSearchProvider):
             kwargs["timelimit"] = freshness
 
         with DDGS(timeout=max(1, int(self.config.timeout_s))) as client:
-            return list(client.text(query, **kwargs) or [])
+            try:
+                text_results = list(client.text(query, **kwargs) or [])
+                if text_results:
+                    return text_results
+            except Exception as exc:
+                code, _ = _classify_error(exc)
+                if code != "NO_RESULTS":
+                    raise
+            news_kwargs = dict(kwargs)
+            news_kwargs["backend"] = "auto"
+            return list(client.news(query, **news_kwargs) or [])
 
     async def search(self, request: SearchRequest) -> SearchResult:
         query = (request.query or "").strip()
